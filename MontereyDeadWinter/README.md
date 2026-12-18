@@ -1,10 +1,19 @@
-# Monterey: Vịnh Chết (bản demo v2)
+# Monterey: Vịnh Chết (bản demo v5)
 
-Demo sinh tồn zombie 3D dựng hoàn toàn bằng code C# (không cần asset), Unity 6 / Built-in Render Pipeline.
+Demo sinh tồn zombie 3D, Unity 6 / Built-in Render Pipeline. Thế giới, nhà cửa và UI được dựng bằng code C#. Từ v4 trở đi game dùng thêm model và hoạt ảnh từ các gói asset bên ngoài.
+
+## Asset bên ngoài (không có trong repo)
+Repo này công khai, nên các gói asset của bên thứ ba **không** được đưa lên vì giấy phép không cho phân phối lại file gốc. Thiếu các gói này thì game vẫn chạy bằng model dựng sẵn bằng code (fallback). Muốn có đủ hình ảnh thì cần tự import các gói sau rồi chép vào `Assets/Resources` như dưới đây:
+- `Assets/Floreswa` (nhân vật nam male01_1..03_3 + kính), `Assets/3D Characters Zombie City Streets Lowpoly Pack - Lite` (zombie SuitMan): prefab chép vào `Assets/Resources/Characters`. Bật **Read/Write** cho các file .fbx nhân vật.
+- Hoạt ảnh Mixamo cho người chơi và zombie: `Assets/Resources/Anims/Player`, `Assets/Resources/Anims/Zombie`.
+- Vũ khí: ithappy Weapons_FREE, Low Poly Weapon Series, LowPoly Free Tools; cây LPEnviroment; nhà Imersa Small Town Buildings, BurgerPiz: chép vào `Assets/Resources/Models` (Weapons, Trees, Imersa, BurgerPiz). Tên file cần khớp với bảng trong `Assets/Scripts/World/AssetLib.cs`.
+
+## Công cụ debug
+Menu **Monterey > Debug** chụp ảnh dáng đi/chạy, các góc nhìn nhân vật và toàn bộ vũ khí (lưu vào thư mục `DebugShots/` cạnh project). Cần đang chạy Play.
 
 ## Chạy
 1. Mở thư mục này bằng Unity Hub.
-2. Menu **Monterey > Play Demo (chạy thử)** (hoặc mở scene bất kỳ và nhấn Play — game tự khởi tạo).
+2. Menu **Monterey > Play Demo (chạy thử)** hoặc **Monterey > Play Test Map** (map thử nhỏ) (hoặc mở scene bất kỳ và nhấn Play — game tự khởi tạo).
 3. Tắt bộ gõ tiếng Việt khi chơi (nó chặn phím W). Phím mũi tên cũng dùng được.
 
 ## Điều khiển

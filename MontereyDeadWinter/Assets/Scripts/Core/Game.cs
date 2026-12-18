@@ -36,6 +36,7 @@ namespace MDW
         void Awake()
         {
             I = this;
+            World.TestMap = PlayerPrefs.GetInt("MDW_TestMap", 0) == 1;
             Interactable.All.Clear(); Spawner.ResetAll(); Bld.All.Clear(); Props.Footprints.Clear(); Props.Statics.Clear(); Flare.Active = null;
             Application.targetFrameRate = 120;
             QualitySettings.shadowDistance = 80;
@@ -81,7 +82,7 @@ namespace MDW
 
         public void StartGame() { started = true; }
 
-        public void Restart()
+        public void Restart(bool start = true)
         {
             foreach (var z in Spawner.Z.ToArray()) if (z != null) Destroy(z.gameObject);
             foreach (var a in Spawner.A.ToArray()) if (a != null) Destroy(a.gameObject);
@@ -94,7 +95,7 @@ namespace MDW
             if (cam != null) foreach (var l in cam.GetComponentsInChildren<Light>()) Destroy(l.gameObject);
             Destroy(gameObject);
             var g = new GameObject("MontereyGame").AddComponent<Game>();
-            g.started = true;
+            g.started = start;
         }
     }
 
@@ -105,10 +106,14 @@ namespace MDW
         public const float DayLengthSec = 720f;
         public static float HoursPerSecond { get { return 24f / DayLengthSec; } }
         public float hours = 8.5f; public int day = 1;
+        public void Skip(float h) { hours += h; while (hours >= 24) { hours -= 24; day++; } }
         public Light sun; public Camera cam;
         public float Rain { get; private set; }
         public float Storm { get { return Rain; } }
         public bool Raining { get { return Rain > 0.25f; } }
+        /// <summary>Mist (Gameplay note: -25% vision): the Monterey morning marine fog and drifting fog banks.</summary>
+        public bool Mist { get { return marineNow > 0.45f || fogBank > 0.45f; } }
+        float marineNow, fogBank, fogTarget, fogT = 300f;
         public bool IsNight { get { return hours < 6.2f || hours > 19.3f; } }
         public float Night01 { get { return 1f - Mathf.Clamp01(Mathf.Min(N.SStep(5.5f, 7.8f, hours), 1f - N.SStep(17.2f, 19.8f, hours))); } }
         Material sky; float rainTarget, rainT = 200f;
@@ -144,6 +149,14 @@ namespace MDW
             Rain = Mathf.MoveTowards(Rain, rainTarget, Time.deltaTime * 0.03f);
             float n = Night01;
             float marine = N.SStep(4.5f, 6.5f, hours) * (1 - N.SStep(8.5f, 11f, hours)); // Monterey morning fog
+            if (Game.I != null && Game.I.started)
+            {
+                fogT -= Time.deltaTime;
+                if (fogT <= 0) { bool start = fogTarget <= 0 && Random.value < 0.35f; fogTarget = start ? Random.Range(0.6f, 1f) : 0; fogT = start ? Random.Range(60f, 150f) : Random.Range(200f, 400f); if (start && GameUI.I != null) GameUI.I.Msg("Sương mù kéo đến: tầm nhìn giảm."); }
+            }
+            fogBank = Mathf.MoveTowards(fogBank, fogTarget, Time.deltaTime * 0.02f);
+            marine = Mathf.Max(marine, fogBank);
+            marineNow = marine;
             if (sun != null)
             {
                 float az = Mathf.Lerp(100f, 260f, Mathf.Repeat((hours - 6f) / 12f, 1f));
@@ -162,7 +175,9 @@ namespace MDW
             Color fog = Color.Lerp(new Color(0.72f, 0.8f, 0.88f), new Color(0.07f, 0.09f, 0.12f), n);
             fog = Color.Lerp(fog, new Color(0.78f, 0.8f, 0.82f) * (1 - n * 0.85f), Mathf.Max(marine, Rain * 0.8f));
             RenderSettings.fogColor = fog;
-            RenderSettings.fogDensity = Mathf.Lerp(0.0042f, 0.012f, n) + marine * 0.012f + Rain * 0.008f;
+            float vis = Player.I != null && !Player.I.dead ? Player.I.Vision : 1f;
+            // Vision: being stunned or in the mist closes the view in (denser fog)
+            RenderSettings.fogDensity = (Mathf.Lerp(0.0042f, 0.012f, n) + marine * 0.012f + Rain * 0.008f) / (vis * vis);
             if (cam != null)
             {
                 cam.backgroundColor = fog;

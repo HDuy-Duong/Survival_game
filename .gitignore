@@ -31,3 +31,20 @@ crashlytics-build.properties
 sysinfo.txt
 .DS_Store
 Thumbs.db
+
+# Third-party asset packs: licences do not allow redistributing the raw files in a public repo
+MontereyDeadWinter/Assets/Resources/Anims/
+MontereyDeadWinter/Assets/Resources/Anims.meta
+MontereyDeadWinter/Assets/Resources/Models/
+MontereyDeadWinter/Assets/Resources/Models.meta
+MontereyDeadWinter/Assets/Resources/Characters/
+MontereyDeadWinter/Assets/Resources/Characters.meta
+MontereyDeadWinter/Assets/Floreswa*
+MontereyDeadWinter/Assets/3D Characters Zombie City Streets*
+MontereyDeadWinter/Assets/ithappy*
+MontereyDeadWinter/Assets/Low Poly Weapon Series*
+MontereyDeadWinter/Assets/LowPoly - Free Tools Pack*
+MontereyDeadWinter/Assets/LPEnviroment*
+MontereyDeadWinter/Assets/MapMagic*
+MontereyDeadWinter/Assets/_Recovery*
+MontereyDeadWinter/DebugShots/

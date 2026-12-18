@@ -72,71 +72,25 @@ namespace MDW
         // =============================================================== vehicles
         static readonly string[] CarColors = { "#6f2a22", "#4a5459", "#7c7a72", "#2f3a44", "#5b5f4a", "#8a8679", "#3a3533", "#6d5a3c", "#c9c6bd", "#2a4a6a", "#8a2f2a" };
 
-        static GameObject CarMesh(string color, bool pickup, out float L)
-        {
-            var mb = new MB();
-            var body = Mat.Get(N.Hex(color), 0.35f); var dark = M("#1d1f21"); var glass = Mat.Get(N.Hex("#2a343b"), 0.8f);
-            var chrome = M("#8e8e8a"); var red = Mat.Emissive(N.Hex("#7a1712"), new Color(0.15f, 0.01f, 0f));
-            L = pickup ? 5.2f : 4.4f; float W = 2f;
-            mb.Box(body, new Vector3(0, 0.85f, 0), new Vector3(W, 0.75f, L));
-            mb.Box(dark, new Vector3(0, 0.45f, 0), new Vector3(W - 0.1f, 0.25f, L - 0.2f));
-            if (pickup)
-            {
-                mb.Box(body, new Vector3(0, 1.65f, 0.75f), new Vector3(W - 0.1f, 0.85f, 1.7f));
-                mb.Box(glass, new Vector3(0, 1.7f, 1.62f), new Vector3(W - 0.25f, 0.6f, 0.05f));
-                mb.Box(glass, new Vector3(0, 1.7f, -0.12f), new Vector3(W - 0.25f, 0.55f, 0.05f));
-                mb.Box(body, new Vector3(-W / 2 + 0.06f, 1.45f, -1.35f), new Vector3(0.12f, 0.45f, 2.4f));
-                mb.Box(body, new Vector3(W / 2 - 0.06f, 1.45f, -1.35f), new Vector3(0.12f, 0.45f, 2.4f));
-                mb.Box(body, new Vector3(0, 1.45f, -L / 2 + 0.06f), new Vector3(W, 0.45f, 0.12f));
-                mb.Box(chrome, new Vector3(0, 0.6f, -L / 2 - 0.05f), new Vector3(W, 0.2f, 0.15f));
-            }
-            else
-            {
-                mb.Box(body, new Vector3(0, 1.5f, -0.2f), new Vector3(W - 0.15f, 0.65f, 2.3f));
-                mb.Box(glass, new Vector3(0, 1.5f, 0.97f), new Vector3(W - 0.3f, 0.5f, 0.05f));
-                mb.Box(glass, new Vector3(0, 1.5f, -1.37f), new Vector3(W - 0.3f, 0.5f, 0.05f));
-                mb.Box(glass, new Vector3(-W / 2 + 0.07f, 1.5f, -0.2f), new Vector3(0.05f, 0.45f, 2.0f));
-                mb.Box(glass, new Vector3(W / 2 - 0.07f, 1.5f, -0.2f), new Vector3(0.05f, 0.45f, 2.0f));
-            }
-            for (int i = -1; i <= 1; i += 2) { mb.Box(red, new Vector3(i * 0.75f, 1.0f, -L / 2 - 0.02f), new Vector3(0.25f, 0.3f, 0.05f)); mb.Box(M("#d8d4c4"), new Vector3(i * 0.7f, 0.95f, L / 2 + 0.02f), new Vector3(0.35f, 0.22f, 0.05f)); }
-            for (int i = -1; i <= 1; i += 2)
-                for (int j = -1; j <= 1; j += 2)
-                {
-                    var c = new Vector3(i * (W / 2 - 0.05f), 0.42f, j * L * 0.32f);
-                    mb.Box(dark, Matrix4x4.TRS(c, Quaternion.identity, new Vector3(0.32f, 0.8f, 0.8f) * 0.95f));
-                    mb.Box(dark, Matrix4x4.TRS(c, Quaternion.Euler(45, 0, 0), new Vector3(0.32f, 0.8f, 0.8f) * 0.95f));
-                    mb.Box(chrome, Matrix4x4.TRS(c + new Vector3(i * 0.02f, 0, 0), Quaternion.identity, new Vector3(0.33f, 0.35f, 0.35f)));
-                }
-            return mb.Make(pickup ? "Pickup" : "Car", root);
-        }
-
         public static GameObject Car(float x, float z, float rot, string color, bool pickup, string lootType)
         {
-            float L;
-            var go = CarMesh(color, pickup, out L);
-            go.transform.position = new Vector3(x, World.H(x, z), z);
-            go.transform.rotation = Quaternion.Euler(0, rot, 0);
-            var bc = go.AddComponent<BoxCollider>();
-            bc.size = new Vector3(2, 1.9f, L); bc.center = new Vector3(0, 1.1f, 0);
+            string type = pickup ? "pickup" : Vehicle.RandomType(R, World.Zone(x, z));
+            var v = Vehicle.Spawn(type, new Vector3(x, World.H(x, z) + (World.NearRoad(x, z, 0) ? 0.17f : 0), z), rot, color, root, R, false, lootType != null);
             Footprints.Add(new Rect(x - 2.5f, z - 2.5f, 5, 5));
-            if (lootType != null) AddLoot(go.transform, go.transform.TransformPoint(new Vector3(0, 0.6f, -L / 2 - 1.1f)), "car", pickup ? "Thùng xe bán tải" : "Cốp xe hơi", R.NextDouble() < 0.3);
-            return Reg(go);
+            return v.gameObject;
         }
 
-        /// <summary>Parked car at an exact position (car park decks).</summary>
+        /// <summary>Parked vehicle at an exact position (car park decks).</summary>
         public static void CarAt(Vector3 p, float rot, bool pickup)
         {
-            float L;
-            var go = CarMesh(CarColors[R.Next(CarColors.Length)], pickup, out L);
-            go.transform.position = p; go.transform.rotation = Quaternion.Euler(0, rot, 0);
-            var bc = go.AddComponent<BoxCollider>(); bc.size = new Vector3(2, 1.9f, L); bc.center = new Vector3(0, 1.1f, 0);
-            if (R.NextDouble() < 0.5) AddLoot(go.transform, go.transform.TransformPoint(new Vector3(0, 0.6f, -L / 2 - 1.1f)), "car", "Cốp xe hơi", R.NextDouble() < 0.3);
-            Reg(go);
+            string type = pickup ? "pickup" : Vehicle.RandomType(R);
+            if (type == "boxtruck") type = "van";
+            Vehicle.Spawn(type, p, rot, null, root, R, false, R.NextDouble() < 0.5);
         }
 
         static void RandomCar(float x, float z, float rot)
         {
-            Car(x, z, rot + Rf(-12, 12), CarColors[R.Next(CarColors.Length)], R.NextDouble() < 0.3, "car");
+            Car(x, z, rot + Rf(-12, 12), null, false, "car");
         }
 
         // =============================================================== street furniture
@@ -339,9 +293,9 @@ namespace MDW
             go.transform.SetParent(root, true);
             go.transform.position = p; go.transform.rotation = Quaternion.Euler(0, rot, 0);
             Color[] shirts = { N.Hex("#4e5a63"), N.Hex("#6b4b3e"), N.Hex("#5d5d58"), N.Hex("#3f4a3c"), N.Hex("#7a6b55") };
-            var rig = Rig.Humanoid(go.transform, N.Hex("#b89a82"), shirts[R.Next(shirts.Length)], N.Hex("#33383f"), N.Hex("#2a2622"), null, false);
-            rig.transform.localRotation = Quaternion.Euler(-88, 0, 0); rig.transform.localPosition = new Vector3(0, 0.15f, 0);
-            rig.armL.localRotation = Quaternion.Euler(-30, 0, 40); rig.armR.localRotation = Quaternion.Euler(20, 0, -50);
+            var o = new Outfit { skin = N.Hex("#c9a189"), shirt = shirts[R.Next(shirts.Length)], pants = N.Hex("#33383f"), blood = true, hairStyle = R.Next(3), hair = N.Hex("#3a2c22"), model = Outfit.Males[R.Next(Outfit.Males.Length)], beard = R.Next(2) == 0, mouth = N.Hex("#4a2420") };
+            var rig = Body.Create(go.transform, o);
+            rig.Animate(Act.Dead, 0, 0, 1, 0, 10f);
             var blood = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             Object.Destroy(blood.GetComponent<Collider>());
             blood.transform.SetParent(go.transform, false); blood.transform.localPosition = new Vector3(0, 0.02f, 0.6f); blood.transform.localScale = new Vector3(1.4f, 0.005f, 1.1f);
@@ -350,7 +304,7 @@ namespace MDW
         }
 
         // =============================================================== towns
-        static readonly string[] HouseTypes = { "house1", "house1", "house2", "house3", "house3", "house4" };
+        static readonly string[] HouseTypes = { "house1", "house1", "house2", "house3", "house3", "house4" , "cottage" };
 
         /// <summary>Street grid; each block holds either one landmark building or a row of houses (lots facing the streets).</summary>
         static void GridTown(Vector2 origin, int nx, int nz, float step, List<string> landmarks, string[] fillers, bool city, string[] houses = null)
@@ -370,6 +324,13 @@ namespace MDW
                     if (i < nx && valid[i + 1, j]) World.Roads.Add(new World.Road { pts = new List<Vector2> { p, P(i + 1, j) }, w = 7 });
                     if (j < nz && valid[i, j + 1]) World.Roads.Add(new World.Road { pts = new List<Vector2> { p, P(i, j + 1) }, w = 7 });
                     int links = (i > 0 && valid[i - 1, j] ? 1 : 0) + (i < nx && valid[i + 1, j] ? 1 : 0) + (j > 0 && valid[i, j - 1] ? 1 : 0) + (j < nz && valid[i, j + 1] ? 1 : 0);
+                    if (links >= 3)
+                    {
+                        if (i > 0 && valid[i - 1, j]) World.Crossings.Add(new Vector4(p.x - 6.2f, p.y, 1, 0));
+                        if (i < nx && valid[i + 1, j]) World.Crossings.Add(new Vector4(p.x + 6.2f, p.y, 1, 0));
+                        if (j > 0 && valid[i, j - 1]) World.Crossings.Add(new Vector4(p.x, p.y - 6.2f, 0, 1));
+                        if (j < nz && valid[i, j + 1]) World.Crossings.Add(new Vector4(p.x, p.y + 6.2f, 0, 1));
+                    }
                     if (links >= 3 && (city || (i + j) % 2 == 0))
                     {
                         if ((i + j) % 2 == 0) TrafficLight2(p.x + 5.2f, p.y - 5.2f, 270);
@@ -607,7 +568,7 @@ namespace MDW
                 tgo.transform.rotation = Quaternion.Euler(0, 90, 0);
                 Reg(tgo);
             }
-            for (int i = 0; i < 5; i++) Car(20 + i * 5.5f, 135, 0, "#4b5240", true, i % 2 == 0 ? "car" : null);
+            for (int i = 0; i < 5; i++) { float vx = 20 + i * 6.5f; Vehicle.Spawn(i % 2 == 0 ? "armored" : i == 3 ? "boxtruck" : "pickup", new Vector3(vx, World.H(vx, 135), 135), 0, "#4b5240", root, R, false, i % 2 == 0); Footprints.Add(new Rect(vx - 3, 132, 6, 6)); }
             for (int i = 0; i < 8; i++) Container(i % 3 == 0 ? "ammo_box" : "crate", Rf(-120, 210), Rf(110, 360), i % 3 == 0 ? "ammo" : "tent");
             WaterTank(-20, 300);
             for (int i = 0; i < 6; i++) { float x = Rf(-100, 200), z = Rf(120, 360); if (!Blocked(x, z, 1)) Corpse(new Vector3(x, World.H(x, z) + 0.35f, z), Rf(0, 360)); }
@@ -655,11 +616,10 @@ namespace MDW
         {
             var s = World.Start;
             // the rusty red pickup on the forest road (reference shot)
-            var truck = Car(s.x + 2.5f, s.y + 6, 172, "#7e2e25", true, null);
-            Statics.Remove(truck);
-            StarterTruck = truck.AddComponent<Vehicle>();
+            StarterTruck = Vehicle.Spawn("pickup", new Vector3(s.x + 2.5f, World.H(s.x + 2.5f, s.y + 6), s.y + 6), 172, "#7e2e25", root, R, true, false);
+            Vehicle.Spawn("bicycle", new Vector3(s.x + 14, World.H(s.x + 14, s.y - 1), s.y - 1), 80, "#2f6a8a", root, R, true, false);
             var cabin = Arch.Place("cabin", s.x + 18, s.y - 6, 270, root, R);
-            cabin.GetComponent<Bld>().SetStarter(new List<ItemStack> { ItemStack.New("key"), ItemStack.New("axe"), ItemStack.New("can_opener"), ItemStack.New("canned_beans", 2), ItemStack.New("map"), ItemStack.New("matches"), ItemStack.New("canteen"), ItemStack.New("jacket"), ItemStack.New("wood", 2), ItemStack.New("plastic_sheeting") });
+            cabin.GetComponent<Bld>().SetStarter(new List<ItemStack> { ItemStack.New("key"), ItemStack.New("rucksack"), ItemStack.New("axe"), ItemStack.New("can_opener"), ItemStack.New("canned_beans", 2), ItemStack.New("map"), ItemStack.New("matches"), ItemStack.New("canteen"), ItemStack.New("jacket"), ItemStack.New("wood", 2), ItemStack.New("plastic_sheeting") });
             FenceLine(new Vector2(s.x - 6, s.y - 30), new Vector2(s.x - 9, s.y + 20), true, false);
             Well(s.x + 26, s.y + 6);
             for (int i = 0; i < 4; i++) FallenTree(s.x + Rf(-35, -12), s.y + Rf(-30, 30));
@@ -727,6 +687,113 @@ namespace MDW
             }
         }
 
+        // =============================================================== test map
+        /// <summary>Small test map: start area + character showcase, a 3 x 2 block town, every vehicle type, storage of each kind, beach, pond, forest.</summary>
+        public static void BuildTest(Transform r)
+        {
+            root = r;
+            R = new System.Random(777);
+            Footprints.Clear(); Statics.Clear();
+            mainRoads = World.Roads.Count;
+            var s = World.Start;
+            Showcase(new Vector2(s.x + 2, s.y + 17));
+            BuildStartArea();
+            GridTown(World.TestTown, 3, 2, 60, new List<string> { "gas", "cottage", "gstore", "church", "houses", "burger" }, new[] { "houses" }, false);
+            // car park with one vehicle of every type (to test driving and repairs)
+            string[] types = { "pickup", "motorcycle", "bicycle", "suv", "sedan", "hatchback", "coupe", "armored", "boxtruck", "van" };
+            for (int i = 0; i < types.Length; i++)
+            {
+                float x = 34 + i * 8.5f, z = -96;
+                Vehicle.Spawn(types[i], new Vector3(x, World.H(x, z), z), 0, null, root, R, i % 2 == 0, true);
+                Footprints.Add(new Rect(x - 2.5f, z - 3, 5, 6));
+            }
+            Label(root, "BÃI XE THỬ NGHIỆM", new Vector3(72, World.H(72, -104) + 2.5f, -104), 0.06f, new Color(0.95f, 0.9f, 0.7f));
+            // storage of each kind next to the start
+            string[] boxes = { "crate", "ammo_box", "toolbox", "chest", "cardboard", "sack", "fridge", "wardrobe" };
+            for (int i = 0; i < boxes.Length; i++) Container(boxes[i], s.x + 30 + (i % 4) * 2.6f, s.y - 14 - (i / 4) * 3, i == 1 ? "mil" : "town", false, 180);
+            Campfire.Create(new Vector3(s.x + 8, World.H(s.x + 8, s.y - 12), s.y - 12));
+            Footprints.Add(new Rect(s.x + 6.5f, s.y - 13.5f, 3, 3));
+            // camp in the forest, tents, corpses, fallen trees
+            Tent(-60, 118, 4, 3.5f, false); Container("hiking_backpack", -57, 120, "cabin"); Corpse(new Vector3(-63, World.H(-63, 121) + 0.35f, 121), Rf(0, 360));
+            Tent(60, -125, 5, 4, true);
+            for (int i = 0; i < 10; i++)
+            {
+                float x = Rf(-120, 140), z = Rf(95, 140);
+                if (Blocked(x, z, 4) || World.NearRoad(x, z, 3)) continue;
+                FallenTree(x, z);
+            }
+            Arch.Place("cabin", 60, 120, 180, root, R);
+            Arch.Place("shack", 128, -60, 90, root, R);
+            Well(118, -40); WaterTank(135, -45);
+            FenceLine(new Vector2(110, -32), new Vector2(145, -32), true, false);
+            // beach: lifeguard tower
+            {
+                float x = World.CoastX(-40) + 14, z = -40;
+                var t = new MB(); var w = M("#d9d2c0");
+                for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) t.Box(M("#8a7a62"), new Vector3(i * 1.0f, 1.2f, j * 1.0f), new Vector3(0.15f, 2.4f, 0.15f));
+                t.Box(w, new Vector3(0, 2.5f, 0), new Vector3(2.6f, 0.2f, 2.6f)); t.Box(w, new Vector3(0, 3.4f, 0.9f), new Vector3(2.6f, 1.6f, 0.1f)); t.Box(M("#b8322a"), new Vector3(0, 4.3f, 0), new Vector3(2.9f, 0.2f, 2.9f));
+                var tg = t.Make("LifeguardTower", root); tg.transform.position = new Vector3(x, World.H(x, z), z); tg.transform.rotation = Quaternion.Euler(0, 270, 0);
+                var bc = tg.AddComponent<BoxCollider>(); bc.size = new Vector3(2.6f, 2.6f, 2.6f); bc.center = new Vector3(0, 1.3f, 0); Reg(tg);
+                Footprints.Add(new Rect(x - 2, z - 2, 4, 4));
+            }
+            foreach (var b in Bld.All)
+                if (b != null && b.transform.IsChildOf(root))
+                    foreach (var sp in b.spawns)
+                        if (R.NextDouble() < 0.06) Corpse(sp + Vector3.up * 0.3f, Rf(0, 360));
+        }
+
+        /// <summary>Row of characters looping through every animation, each with a label: the player model and the zombie looks.</summary>
+        static void Showcase(Vector2 c)
+        {
+            var go = new GameObject("CharacterShowcase");
+            go.transform.SetParent(root, false);
+            go.transform.position = new Vector3(c.x, World.H(c.x, c.y), c.y);
+            // a low stage
+            var mb = new MB();
+            mb.Box(M("#6d6a64"), new Vector3(16, 0.1f, 0), new Vector3(42, 0.25f, 4.2f));
+            mb.Box(M("#4a3d35"), new Vector3(16, 1.5f, 1.9f), new Vector3(42, 3f, 0.15f));
+            var st = mb.Make("Stage", go.transform); st.transform.localPosition = Vector3.zero;
+            var bc = st.AddComponent<BoxCollider>(); bc.center = new Vector3(16, 0.1f, 0); bc.size = new Vector3(42, 0.25f, 4.2f);
+            var wc = st.AddComponent<BoxCollider>(); wc.center = new Vector3(16, 1.5f, 1.9f); wc.size = new Vector3(42, 3f, 0.15f);
+            Footprints.Add(new Rect(c.x - 6, c.y - 2.5f, 44, 5));
+            Label(go.transform, "SÂN TRƯNG BÀY NHÂN VẬT & HOẠT ẢNH", new Vector3(16, 3.6f, 1.8f), 0.07f, new Color(0.95f, 0.9f, 0.7f));
+            var looks = new List<KeyValuePair<string, Outfit>>
+            {
+                new KeyValuePair<string, Outfit>("Nhân vật chính", Outfit.Player()),
+                new KeyValuePair<string, Outfit>("Zombie công sở", Outfit.Zombie(0, R)),
+                new KeyValuePair<string, Outfit>("Zombie công nhân", Outfit.Zombie(1, R)),
+                new KeyValuePair<string, Outfit>("Zombie áo hoodie", Outfit.Zombie(2, R)),
+                new KeyValuePair<string, Outfit>("Zombie y tá", Outfit.Zombie(3, R)),
+                new KeyValuePair<string, Outfit>("Zombie ông già", Outfit.Zombie(4, R)),
+                new KeyValuePair<string, Outfit>("Zombie lính", Outfit.Zombie(5, R)),
+            };
+            for (int i = 0; i < looks.Count; i++)
+            {
+                var m = new GameObject("Mannequin_" + i).AddComponent<Mannequin>();
+                m.transform.SetParent(go.transform, false);
+                m.transform.localPosition = new Vector3(-3 + i * 3.6f, 0.23f, 0);
+                m.transform.localRotation = Quaternion.Euler(0, 180, 0);
+                m.Init(looks[i].Value, looks[i].Key, i == 0);
+            }
+            // the same character dressed from different equipment (clothes change with what is worn)
+            var dressed = new[]
+            {
+                new KeyValuePair<string, Look>("Áo khoác + ba lô leo núi + mũ lưỡi trai", new Look { top = 4, topC = N.Hex("#2f4a6a"), innerC = N.Hex("#e8e4da"), bottom = 1, bottomC = N.Hex("#3e4c63"), feet = 3, feetC = N.Hex("#6b4a2e"), headId = "cap", headC = N.Hex("#b8322a"), backId = "hiking_backpack", backC = N.Hex("#d9772a"), glasses = true, watch = true }),
+                new KeyValuePair<string, Look>("Áo mưa + ủng + găng tay", new Look { top = 5, topC = N.Hex("#e8b923"), bottom = 1, bottomC = N.Hex("#2b2b2e"), feet = 3, feetC = N.Hex("#2a2622"), gloves = N.Hex("#2b2b2e"), glasses = true, backId = "rucksack", backC = N.Hex("#5a4632") }),
+                new KeyValuePair<string, Look>("Áo giáp + mũ lính + ba lô chiến thuật", new Look { top = 7, topC = N.Hex("#4b5240"), innerC = N.Hex("#5a5e48"), bottom = 1, bottomC = N.Hex("#5a5e48"), feet = 3, feetC = N.Hex("#2a2622"), headId = "army_helmet", headC = N.Hex("#4b5240"), backId = "tactical_backpack", backC = N.Hex("#4b5240"), gloves = N.Hex("#3a332e"), hip = true }),
+                new KeyValuePair<string, Look>("Áo ba lỗ + quần đùi + đi chân trần", new Look { top = 2, topC = N.Hex("#e8e4da"), bottom = 2, bottomC = N.Hex("#8a2f2a"), feet = 0, glasses = true }),
+                new KeyValuePair<string, Look>("Sơ mi dài tay + mũ cao bồi + túi đeo chéo", new Look { top = 3, topC = N.Hex("#8a5a3c"), bottom = 1, bottomC = N.Hex("#3e4c63"), feet = 3, feetC = N.Hex("#4a3626"), headId = "cowboy_hat", headC = N.Hex("#8a6a42"), backId = "shoulder_strap", backC = N.Hex("#4a3d35"), glasses = true }),
+            };
+            for (int i = 0; i < dressed.Length; i++)
+            {
+                var m = new GameObject("Dressed_" + i).AddComponent<Mannequin>();
+                m.transform.SetParent(go.transform, false);
+                m.transform.localPosition = new Vector3(-3 + (looks.Count + i) * 3.6f, 0.23f, 0);
+                m.transform.localRotation = Quaternion.Euler(0, 180, 0);
+                m.Init(Outfit.Player(), dressed[i].Key, true, dressed[i].Value);
+            }
+        }
+
         // =============================================================== build
         public static void Build(Transform r)
         {
@@ -744,19 +811,19 @@ namespace MDW
             for (int i = 0; i < 6; i++) RandomCar(hpos.x - 12 + i * 4.5f, hpos.y + 26 + (i % 2) * 6, 0);
             mainRoads = World.Roads.Count;
             // downtown Monterey (city): hotels, apartments, offices, bank, school
-            GridTown(World.Monterey, 5, 4, 54, new List<string> { "hotel", "apt4", "office", "bank", "school", "restaurant", "store", "carpark", "apt1", "apt2", "gas", "library", "apt3", "restaurant" },
+            GridTown(World.Monterey, 4, 3, 66, new List<string> { "hotel", "apt4", "office", "bank", "school", "burger", "gstore", "carpark", "apt1", "church", "gas", "library", "apt3", "restaurant" },
                 new[] { "houses", "houses", "apt1", "apt2", "store", "restaurant", "office" }, true);
             // Pacific Grove (town): mostly houses
-            GridTown(World.PacificGrove, 4, 4, 46, new List<string> { "store", "restaurant", "houses", "gas", "apt2", "library" }, new[] { "houses", "houses", "houses", "houses", "restaurant" }, false);
+            GridTown(World.PacificGrove, 3, 3, 56, new List<string> { "gstore", "restaurant", "houses", "gas", "church", "library" }, new[] { "houses", "houses", "houses", "houses", "restaurant" }, false);
             // Carmel-by-the-Sea: cottages in the pines
-            GridTown(World.Carmel, 3, 2, 46, new List<string> { "restaurant", "houses", "store" }, new[] { "houses" }, false, new[] { "house3", "house3", "house1", "house4" });
+            GridTown(World.Carmel, 3, 2, 56, new List<string> { "burger", "houses", "store" }, new[] { "houses" }, false, new[] { "house3", "house3", "house1", "house4" });
             // Seaside (city)
-            GridTown(World.Seaside, 5, 4, 52, new List<string> { "school", "apt2", "apt3", "office", "bank", "store", "gas", "restaurant", "carpark", "apt1", "apt4" },
+            GridTown(World.Seaside, 4, 3, 64, new List<string> { "school", "apt2", "apt3", "office", "bank", "gstore", "gas", "burger", "carpark", "apt1", "apt4" },
                 new[] { "houses", "houses", "houses", "apt1", "apt2", "store" }, true);
             // Sand City: warehouses & factories
-            GridTown(World.SandCity, 2, 2, 56, new List<string> { "factory", "warehouse", "store", "warehouse" }, new[] { "warehouse", "factory" }, false);
+            GridTown(World.SandCity, 2, 2, 66, new List<string> { "factory", "warehouse", "store", "warehouse" }, new[] { "warehouse", "factory" }, false);
             // Marina (town)
-            GridTown(World.Marina, 4, 3, 46, new List<string> { "store", "gas", "restaurant", "apt2", "houses", "apt1" }, new[] { "houses", "houses", "houses", "store" }, false);
+            GridTown(World.Marina, 3, 3, 56, new List<string> { "store", "gas", "restaurant", "apt2", "houses", "apt1" }, new[] { "houses", "houses", "houses", "store" }, false);
             BuildMilitary();
             BuildCountryside();
             // wrecks along Highway 1 and Highway 68

@@ -47,6 +47,32 @@ namespace MDW
         public bool locked;
         public List<ItemStack> items;
 
+        /// <summary>Number of slots of this storage (grid in the loot window).</summary>
+        public int Cap
+        {
+            get
+            {
+                int c;
+                switch (lootType)
+                {
+                    case "crate": case "chest": case "wardrobe": case "locker": case "rack": case "shelf": case "player": case "built_crate": c = 18; break;
+                    case "fridge": case "dresser": case "ammo_box": case "toolbox": case "car": c = 12; break;
+                    case "ground": c = 24; break;
+                    case "zombie": case "human": case "animal": c = 8; break;
+                    default: c = 10; break;
+                }
+                return items != null ? Mathf.Max(c, items.Count) : c;
+            }
+        }
+
+        /// <summary>Storage within reach (for the "Đổi hòm" button).</summary>
+        public static List<Lootable> Around(Vector3 p, float range = 3.5f)
+        {
+            var l = new List<Lootable>();
+            foreach (var i in All) { var c = i as Lootable; if (c != null && !c.locked && (c.Pos - p).magnitude < range && Mathf.Abs(c.Pos.y - p.y) < 2f) l.Add(c); }
+            return l;
+        }
+
         public static string StorageName(string kind)
         {
             switch (kind)
@@ -234,20 +260,39 @@ namespace MDW
         public override void Use2(Player p) { if (water > 0) water -= p.FillContainers(true, water, "tấm nhựa hứng mưa"); }
     }
 
-    /// <summary>Cooking station: Oven, Microwave, Stove (indoors) or Campfire. Cooks raw meat and boils water.</summary>
+    /// <summary>
+    /// Cooking station (HUD "Cooking station"): Oven, Microwave, Stove (indoors) or Campfire / field grill.
+    /// Fuel slots (Wood / Charcoal / Paper / Cloth) for fires, internal gas / backup power for appliances,
+    /// 2 input slots (raw / dirty) -> progress -> 2 output slots, plus a 6-slot side tray for finished items.
+    /// </summary>
     public class CookStation : Interactable
     {
         public string kind = "stove";
+        public bool on;
+        public float temp = 20, fuelLeft, fuelMax = 1, energy = -1;
+        public ItemStack[] fuel = new ItemStack[2], input = new ItemStack[2], output = new ItemStack[2], tray = new ItemStack[6];
+        public float[] prog = new float[2];
+
+        public bool UsesFuel { get { return kind == "campfire" || kind == "grill"; } }
         public string Name
         {
             get
             {
-                switch (kind) { case "oven": return "Lò nướng (Oven)"; case "microwave": return "Lò vi sóng (Microwave)"; case "campfire": return "Lửa trại (Campfire)"; default: return "Bếp ga (Stove)"; }
+                switch (kind) { case "oven": return "Lò nướng (Oven)"; case "microwave": return "Lò vi sóng (Microwave)"; case "campfire": return "Lửa trại (Campfire)"; case "grill": return "Bếp nướng dã chiến"; default: return "Bếp ga (Stove)"; }
             }
         }
-        public static CookStation NearestTo(Vector3 p)
+        public string FuelLabel { get { return UsesFuel ? "Nhiên liệu (Củi / Than)" : kind == "stove" ? "Bình gas còn lại" : "Điện dự phòng"; } }
+        public float FuelPct { get { return UsesFuel ? Mathf.Clamp01(fuelLeft / Mathf.Max(1, fuelMax)) : Mathf.Clamp01(energy / 100f); } }
+        public float MaxTemp { get { return kind == "microwave" ? 100 : kind == "campfire" ? 240 : kind == "oven" ? 220 : 200; } }
+
+        protected virtual void Start()
         {
-            CookStation best = null; float bd = 3.2f;
+            if (energy < 0 && !UsesFuel) energy = kind == "stove" ? Random.Range(15f, 100f) : Random.value < 0.4f ? 0 : Random.Range(10f, 70f);
+        }
+
+        public static CookStation NearestTo(Vector3 p, float range = 3.2f)
+        {
+            CookStation best = null; float bd = range;
             foreach (var i in All)
             {
                 var c = i as CookStation;
@@ -258,14 +303,129 @@ namespace MDW
             return best;
         }
         public static bool Near(Vector3 p) { return NearestTo(p) != null; }
-        public override string Prompt(Player p) { return "[E] " + Name + ": nấu thịt / đun sôi nước (mở Túi đồ)"; }
-        public override void Use(Player p) { GameUI.I.ToggleInventory(true); }
+
+        /// <summary>All stations within reach (for the "Đổi bếp" button).</summary>
+        public static List<CookStation> Around(Vector3 p, float range = 4.5f)
+        {
+            var l = new List<CookStation>();
+            foreach (var i in All) { var c = i as CookStation; if (c != null && (c.transform.position - p).magnitude < range) l.Add(c); }
+            return l;
+        }
+
+        public bool AcceptsFuel(ItemDef d) { return UsesFuel && d.fuel > 0; }
+
+        /// <summary>Can this item be put on this station? (reason in 'why').</summary>
+        public bool CanCook(ItemStack s, out string why)
+        {
+            why = null; var d = s.Def;
+            if (d.waterCap > 0)
+            {
+                if (s.water <= 0) { why = "Đồ chứa đang rỗng."; return false; }
+                if (s.clean && !s.salt) { why = "Nước này đã sạch."; return false; }
+                if (kind == "microwave" && d.metal) { why = "Không được cho kim loại (" + d.name + ") vào lò vi sóng!"; return false; }
+                if (kind != "microwave" && !d.metal) { why = d.name + " không đặt lên lửa được - dùng Pot / Kettle / Canteen."; return false; }
+                if (d.id == "waterskin") { why = "Túi da không đun được."; return false; }
+                return true;
+            }
+            if (d.cookTo == null && d.boilTo == null) { why = d.name + " không nấu được."; return false; }
+            return true;
+        }
+
+        bool HasEnergy(float dt)
+        {
+            if (UsesFuel)
+            {
+                if (fuelLeft <= 0)
+                    for (int i = 0; i < fuel.Length; i++)
+                    {
+                        var f = fuel[i];
+                        if (f == null || f.Def.fuel <= 0) continue;
+                        fuelLeft = fuelMax = f.Def.fuel;
+                        f.q--; if (f.q <= 0) fuel[i] = null;
+                        break;
+                    }
+                if (fuelLeft <= 0) return false;
+                fuelLeft -= dt * (DayNight.I != null && DayNight.I.Raining && kind == "campfire" ? 2f : 1f);
+                return true;
+            }
+            if (energy <= 0) return false;
+            energy -= dt * 0.06f;
+            return true;
+        }
+
+        public void Toggle(Player p)
+        {
+            if (on) { on = false; p.Msg("Đã tắt " + Name + "."); return; }
+            if (UsesFuel)
+            {
+                bool any = fuelLeft > 0; foreach (var f in fuel) if (f != null) any = true;
+                if (!any) { p.Msg("Thêm Củi / Than / Giấy vào ô nhiên liệu trước."); return; }
+                if (fuelLeft <= 0)
+                {
+                    var src = p.inv.Find("lighter"); if (src == null || src.uses <= 0) src = p.inv.Find("matches");
+                    if (src == null || src.uses <= 0) { p.Msg("Cần Lighter hoặc Matches để nhóm lửa."); return; }
+                    src.uses--; if (src.uses <= 0) { p.inv.Take(src); p.Msg(src.Def.name + " đã dùng hết."); }
+                }
+            }
+            else if (energy <= 0) { p.Msg(kind == "stove" ? "Bếp hết gas." : "Không có điện - " + Name + " không hoạt động."); return; }
+            on = true; p.Msg("Đã bật " + Name + ".");
+        }
+
+        protected virtual void Update()
+        {
+            float dt = Time.deltaTime;
+            bool burning = on && HasEnergy(dt);
+            if (on && !burning) on = false;
+            temp = Mathf.MoveTowards(temp, burning ? MaxTemp : 20, dt * (burning ? 30 : 8));
+            for (int i = 0; i < input.Length; i++)
+            {
+                var s = input[i];
+                string why;
+                if (s == null || temp < 90 || !CanCook(s, out why)) { if (s == null) prog[i] = 0; continue; }
+                prog[i] += dt / (s.Def.waterCap > 0 ? 10f : 14f) * Mathf.Clamp(temp / 160f, 0.6f, 1.4f);
+                if (prog[i] < 1) continue;
+                ItemStack o;
+                if (s.Def.waterCap > 0)
+                {
+                    o = s;
+                    if (s.salt) { s.water = Mathf.Max(1, s.water / 2); s.salt = false; }
+                    s.clean = true;
+                    if (!Place(o)) { prog[i] = 1; continue; }
+                    input[i] = null;
+                }
+                else
+                {
+                    o = ItemStack.New(s.Def.cookTo ?? s.Def.boilTo); o.age = 0;
+                    if (!Place(o)) { prog[i] = 1; continue; }
+                    s.q--; if (s.q <= 0) input[i] = null;
+                }
+                prog[i] = 0;
+                SFX.Play("eat", transform.position, 0.4f);
+            }
+        }
+
+        bool Place(ItemStack o)
+        {
+            if (Put(output, o)) return true;
+            return Put(tray, o);
+        }
+
+        public static bool Put(ItemStack[] arr, ItemStack o)
+        {
+            int max = o.Def.MaxStack;
+            for (int i = 0; i < arr.Length; i++)
+                if (arr[i] != null && arr[i].id == o.id && max > 1 && arr[i].q + o.q <= max && o.Def.waterCap <= 0) { arr[i].q += o.q; return true; }
+            for (int i = 0; i < arr.Length; i++) if (arr[i] == null) { arr[i] = o; return true; }
+            return false;
+        }
+
+        public override string Prompt(Player p) { return "[E] " + Name + (on ? " (đang bật, " + Mathf.RoundToInt(temp) + "°C)" : "") + ": nấu thịt / đun sôi nước"; }
+        public override void Use(Player p) { GameUI.I.OpenCook(this); }
     }
 
-    /// <summary>Campfire built from 3 Wood + Lighter/Matches.</summary>
+    /// <summary>Campfire: built from 3 Wood + Lighter/Matches; burns fuel from its slots.</summary>
     public class Campfire : CookStation
     {
-        public float life = 240f;
         Light l; Transform flames;
 
         public static Campfire Create(Vector3 pos)
@@ -273,7 +433,7 @@ namespace MDW
             var mb = new MB();
             for (int i = 0; i < 6; i++) mb.Box(Mat.Get("#3e322b"), Matrix4x4.TRS(new Vector3(0, 0.15f, 0), Quaternion.Euler(0, i * 60, 70), new Vector3(0.12f, 1.1f, 0.12f)));
             for (int i = 0; i < 8; i++) mb.Box(Mat.Get("#5d6064"), new Vector3(Mathf.Cos(i * 0.785f) * 0.7f, 0.1f, Mathf.Sin(i * 0.785f) * 0.7f), new Vector3(0.3f, 0.22f, 0.3f), i * 30);
-            var go = mb.Make("Campfire", null);
+            var go = mb.Make("Campfire", World.Root);
             go.transform.position = pos;
             var f = GameObject.CreatePrimitive(PrimitiveType.Cube);
             Destroy(f.GetComponent<Collider>());
@@ -287,19 +447,54 @@ namespace MDW
             var lg = new GameObject("FireLight"); lg.transform.SetParent(go.transform, false); lg.transform.localPosition = new Vector3(0, 1.2f, 0);
             c.l = lg.AddComponent<Light>(); c.l.type = LightType.Point; c.l.range = 12; c.l.color = new Color(1f, 0.6f, 0.3f); c.l.intensity = 2.2f;
             c.radius = 3f;
+            c.fuelLeft = c.fuelMax = 180; c.on = true; c.temp = 150;
             return c;
         }
 
-        void Update()
+        protected override void Update()
         {
-            life -= Time.deltaTime;
+            base.Update();
+            float lit = Mathf.Clamp01((temp - 40) / 100f);
             float k = 0.8f + 0.2f * Mathf.PerlinNoise(Time.time * 6, 0);
-            if (l != null) l.intensity = 2.2f * k * Mathf.Clamp01(life / 20f);
-            if (flames != null) { flames.localScale = new Vector3(0.35f, 0.6f * k, 0.35f) * Mathf.Clamp01(life / 20f + 0.2f); flames.Rotate(0, 200 * Time.deltaTime, 0); }
-            if (DayNight.I != null && DayNight.I.Raining) life -= Time.deltaTime * 1.5f;
-            if (life <= 0) Destroy(gameObject);
+            if (l != null) { l.intensity = 2.2f * k * lit; l.enabled = lit > 0.02f; }
+            if (flames != null) { flames.gameObject.SetActive(lit > 0.05f); flames.localScale = new Vector3(0.35f, 0.6f * k, 0.35f) * (0.3f + 0.7f * lit); flames.Rotate(0, 200 * Time.deltaTime, 0); }
+        }
+    }
+
+    /// <summary>Bed: sleep to remove Tired and become Well-rested (time passes).</summary>
+    public class Bed : Interactable
+    {
+        public override string Prompt(Player p) { return p.fatigue > 25 ? "[E] Ngủ trên giường (hết Mệt mỏi, thời gian trôi qua)" : "Giường (chưa buồn ngủ - Mệt mỏi " + Mathf.RoundToInt(p.fatigue) + "%)"; }
+        public override void Use(Player p) { p.Sleep(); }
+    }
+
+    /// <summary>Items lying on the ground (dropped by the player or overflowing the bags). Picked up like a container.</summary>
+    public class GroundPile : Lootable
+    {
+        public static GroundPile Drop(Vector3 pos, ItemStack s)
+        {
+            // add to a pile right here if there is one
+            foreach (var i in All)
+            {
+                var g = i as GroundPile;
+                if (g != null && (g.transform.position - pos).magnitude < 1.6f && g.items.Count < g.Cap) { g.items.Add(s); return g; }
+            }
+            float gy = World.H(pos.x, pos.z);
+            RaycastHit h;
+            if (Physics.Raycast(pos + Vector3.up * 1.0f, Vector3.down, out h, 4f, ~(1 << 2), QueryTriggerInteraction.Ignore)) gy = h.point.y;
+            var mb = new MB();
+            mb.Box(Mat.Get("#8a7556"), new Vector3(0, 0.12f, 0), new Vector3(0.45f, 0.24f, 0.35f), Random.Range(0, 360f));
+            mb.Box(Mat.Get("#6b5a44"), new Vector3(0.15f, 0.06f, 0.2f), new Vector3(0.3f, 0.12f, 0.25f), Random.Range(0, 360f));
+            var go = mb.Make("GroundPile", World.Root, false);
+            go.transform.position = new Vector3(pos.x, gy, pos.z);
+            var p = go.AddComponent<GroundPile>();
+            p.lootType = "ground"; p.label = "Đồ trên mặt đất"; p.radius = 1.4f;
+            p.items = new List<ItemStack> { s };
+            return p;
         }
 
-        public override string Prompt(Player p) { return "[E] Lửa trại: nấu thịt / đun nước (mở Túi đồ) - còn " + Mathf.CeilToInt(life) + "s"; }
+        public override string Prompt(Player p) { return "[E] Nhặt đồ trên mặt đất (" + items.Count + ")"; }
+
+        void Update() { if (items != null && items.Count == 0 && (GameUI.I == null || GameUI.I.LootTarget != this)) Destroy(gameObject); }
     }
 }

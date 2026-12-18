@@ -118,6 +118,25 @@ namespace MDW
             return m;
         }
 
+        static Material invisible;
+        /// <summary>Fully transparent (hides a submesh of a skinned model, e.g. a beard the outfit doesn't want).</summary>
+        public static Material Invisible()
+        {
+            if (invisible != null) return invisible;
+            invisible = Transparent(new Color(0, 0, 0, 0), 0f);
+            if (!URP)
+            {
+                invisible.SetFloat("_Mode", 2);
+                invisible.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                invisible.EnableKeyword("_ALPHABLEND_ON");
+                invisible.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            }
+            if (invisible.HasProperty("_Glossiness")) invisible.SetFloat("_Glossiness", 0);
+            if (invisible.HasProperty("_SpecularHighlights")) invisible.SetFloat("_SpecularHighlights", 0);
+            invisible.EnableKeyword("_SPECULARHIGHLIGHTS_OFF"); invisible.EnableKeyword("_GLOSSYREFLECTIONS_OFF");
+            return invisible;
+        }
+
         public static Material Unlit(Color c)
         {
             var sh = Shader.Find("Sprites/Default");

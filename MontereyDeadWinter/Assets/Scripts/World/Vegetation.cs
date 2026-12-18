@@ -10,6 +10,7 @@ namespace MDW
         class Kind
         {
             public Mesh mesh; public Material[] mats; public bool shadows; public float viewDist;
+            public Quaternion fix = Quaternion.identity; public float baseScale = 1f;
             public Dictionary<Vector2Int, List<Matrix4x4>> cells = new Dictionary<Vector2Int, List<Matrix4x4>>();
             public Dictionary<Vector2Int, Matrix4x4[][]> baked = new Dictionary<Vector2Int, Matrix4x4[][]>();
         }
@@ -135,7 +136,7 @@ namespace MDW
             var key = new Vector2Int(Mathf.FloorToInt(p.x / Cell), Mathf.FloorToInt(p.z / Cell));
             List<Matrix4x4> l;
             if (!k.cells.TryGetValue(key, out l)) { l = new List<Matrix4x4>(); k.cells[key] = l; }
-            l.Add(Matrix4x4.TRS(p, Quaternion.Euler(0, rot, 0), Vector3.one * s));
+            l.Add(Matrix4x4.TRS(p, Quaternion.Euler(0, rot, 0) * k.fix, Vector3.one * s * k.baseScale));
         }
 
         void Collider(Vector3 p, float r, float h)
@@ -159,6 +160,20 @@ namespace MDW
             var cypress = AddKind(CypressMesh(out m), m, true, 280);
             var oak = AddKind(OakMesh(out m, "#4a6436"), m, true, 260);
             var oakDry = AddKind(OakMesh(out m, "#5d6d3a"), m, true, 260);
+            // LPEnviroment broad-leaf trees (apple / cherry shapes) replace most procedural oaks when the pack is present
+            var lp = new List<Kind>();
+            string[][] trees = { new[] { "tree_01a", "T_leaves_apple_01", "T_bark_apple_01b", "7" }, new[] { "tree_01c", "T_leaves_apple_01", "T_bark_apple_01b", "8.5" },
+                                 new[] { "tree_02a", "T_leaves_cherry_01", "T_bark_cherry_01b", "6" }, new[] { "tree_02b", "T_leaves_cherry_01", "T_bark_cherry_01b", "6.5" },
+                                 new[] { "tree_03b", "T_leaves_apple_01", "T_bark_apple_01b", "11" } };
+            foreach (var tr in trees)
+            {
+                AssetLib.TreeModel tm = null;
+                try { tm = AssetLib.Tree(tr[0], tr[1], tr[2], float.Parse(tr[3], System.Globalization.CultureInfo.InvariantCulture)); } catch (System.Exception e) { Debug.LogWarning("Tree " + tr[0] + ": " + e.Message); }
+                if (tm == null) continue;
+                var kk = AddKind(tm.mesh, tm.mats, true, 300); kk.fix = tm.fix; kk.baseScale = tm.scale;
+                lp.Add(kk);
+            }
+            System.Func<Kind, Kind> Broad = def => lp.Count > 0 && R.NextDouble() < 0.7 ? lp[R.Next(lp.Count)] : def;
             var bush = AddKind(BushMesh(out m, "#4b6237"), m, true, 140);
             var fern = AddKind(FernMesh(out m, "#4f7a3f", 7, 0.9f), m, false, 90);
             var grass = AddKind(FernMesh(out m, "#6f8c45", 9, 0.6f), m, false, 80);
@@ -192,9 +207,9 @@ namespace MDW
                     double t = R.NextDouble();
                     bool coastal = dc < 70;
                     if (coastal && t < 0.55) { Put(cypress, p, rot, s); Collider(p, 0.35f * s, 4); }
-                    else if (zone == "grass" || zone == "farm") { if (t < 0.75) { Put(t < 0.4 ? oakDry : oak, p, rot, s); Collider(p, 0.4f * s, 4); } else Put(bush, p, rot, s); }
-                    else if (zone == "town" || zone == "city") { if (t < 0.45) { Put(oak, p, rot, s); Collider(p, 0.4f * s, 4); } else if (t < 0.7) { Put(cypress, p, rot, s * 0.8f); Collider(p, 0.3f * s, 4); } else Put(bush, p, rot, s * 0.8f); }
-                    else if (t < 0.14) { Put(oak, p, rot, s); Collider(p, 0.4f * s, 4); }
+                    else if (zone == "grass" || zone == "farm") { if (t < 0.75) { Put(Broad(t < 0.4 ? oakDry : oak), p, rot, s); Collider(p, 0.4f * s, 4); } else Put(bush, p, rot, s); }
+                    else if (zone == "town" || zone == "city") { if (t < 0.45) { Put(Broad(oak), p, rot, s); Collider(p, 0.4f * s, 4); } else if (t < 0.7) { Put(cypress, p, rot, s * 0.8f); Collider(p, 0.3f * s, 4); } else Put(bush, p, rot, s * 0.8f); }
+                    else if (t < 0.14) { Put(Broad(oak), p, rot, s); Collider(p, 0.4f * s, 4); }
                     else if (t < 0.32) { Put(cedar, p, rot, s); Collider(p, 0.32f * s, 4); }
                     else if (t < 0.4) Put(pine, p, rot, s * 0.35f); // sapling
                     else if (t < 0.46) Put(bush, p, rot, s);

@@ -31,6 +31,9 @@ namespace MDW
         public MB S = new MB(), I = new MB();
         public System.Random R;
         public float FH = 3.2f, T = 0.25f, W, D, baseY, drop;
+        /// <summary>Buildings are scaled up (wider rooms / doors, higher ceilings) so the 3rd-person camera has room indoors.
+        /// Geometry is authored in local units; furniture is counter-scaled so it keeps its real size.</summary>
+        public const float HS = 1.25f, VS = 1.12f;
         public Vector3 wpos; public int rot;
         public Band[] facade, inner;
         public Material inWall, floorM, ceilM, glass, frame, trim, roofM, plinth, rail;
@@ -58,7 +61,7 @@ namespace MDW
         // ------------------------------------------------ placement on terrain
         public Vector3 ToWorld(float lx, float lz)
         {
-            return wpos + Quaternion.Euler(0, rot, 0) * new Vector3(lx, 0, lz);
+            return wpos + Quaternion.Euler(0, rot, 0) * new Vector3(lx * HS, 0, lz * HS);
         }
 
         /// <summary>Sets the footprint and levels the building on the terrain (floor = highest ground + 0.2).</summary>
@@ -75,14 +78,14 @@ namespace MDW
                     y0 = Mathf.Min(y0, h); y1 = Mathf.Max(y1, h);
                 }
             baseY = y1 + 0.2f;
-            drop = baseY - y0;
+            drop = (baseY - y0) / VS;
             S.Box(plinth, new Vector3(0, -(drop + 0.6f) / 2, 0), new Vector3(w + 0.1f, drop + 0.6f, d + 0.1f));
         }
 
         public float GroundDrop(float lx, float lz)
         {
             var p = ToWorld(lx, lz);
-            return Mathf.Max(0, baseY - World.H(p.x, p.z));
+            return Mathf.Max(0, baseY - World.H(p.x, p.z)) / VS;
         }
 
         // ------------------------------------------------ walls
@@ -444,9 +447,14 @@ namespace MDW
         }
 
         /// <summary>Adds furniture geometry (local front = -Z) at floor position p rotated by rot degrees.</summary>
+        /// <summary>Furniture pieces drawn with an asset-pack model instead of boxes (instantiated with the interior).</summary>
+        public class FModel { public string k; public Vector3 p; public float rot; }
+        public readonly List<FModel> Models = new List<FModel>();
+
         public void Furn(string k, Vector3 p, float rot)
         {
-            cur = Matrix4x4.TRS(p, Quaternion.Euler(0, rot, 0), Vector3.one);
+            if (AssetLib.HasFurniture(k) && R.NextDouble() < 0.85) { Models.Add(new FModel { k = k, p = p, rot = rot }); return; }
+            cur = Matrix4x4.TRS(p, Quaternion.Euler(0, rot, 0), new Vector3(1 / HS, 1 / VS, 1 / HS));
             var wood = M(Woods[R.Next(Woods.Length)]); var dark = M("#2b2a29"); var white = M("#e9e7e1"); var metal = M("#8f9396");
             var fab = M(Fabrics[R.Next(Fabrics.Length)]);
             var f = Fp(k);
@@ -676,6 +684,9 @@ namespace MDW
             }
             switch (k)
             {
+                case "bed": case "sbed": case "bunk": case "hospbed":
+                    K.Add(new KSpec { kind = "bed", pos = p + Vector3.up * 0.5f });
+                    break;
                 case "stove": case "oven": case "micro": case "sink": case "basin":
                     {
                         Vector3 front = Quaternion.Euler(0, rot, 0) * Vector3.back;

@@ -15,6 +15,12 @@ namespace MDW
         /// <summary>Footprint (w, d) incl. yard, used by the town planner before placing.</summary>
         public static Vector2 Lot(string type)
         {
+            if (AssetLib.IsLandmark(type)) return AssetLib.LandmarkLot(type);
+            return LotRaw(type) * BB.HS;
+        }
+
+        static Vector2 LotRaw(string type)
+        {
             switch (type)
             {
                 case "house1": return new Vector2(14, 13);
@@ -42,6 +48,12 @@ namespace MDW
 
         public static GameObject Place(string type, float x, float z, int rot, Transform root, System.Random R)
         {
+            if (AssetLib.IsLandmark(type))
+            {
+                var lm = AssetLib.PlaceLandmark(type, x, z, rot, root);
+                if (lm != null) return lm;
+                type = AssetLib.LandmarkFallback(type);
+            }
             var b = new BB(R, new Vector3(x, 0, z), rot);
             switch (type)
             {
@@ -79,6 +91,7 @@ namespace MDW
             var go = b.S.Make(type, root);
             go.transform.position = new Vector3(x, b.baseY, z);
             go.transform.rotation = Quaternion.Euler(0, rot, 0);
+            go.transform.localScale = new Vector3(BB.HS, BB.VS, BB.HS);
             go.AddComponent<MeshCollider>().sharedMesh = go.GetComponent<MeshFilter>().sharedMesh;
             foreach (var a in b.post) a(go);
             var bld = go.AddComponent<Bld>();
@@ -693,6 +706,17 @@ namespace MDW
                 b.S.Box(M("#a9a6a0"), new Vector3(i * 2.2f, 0.12f - ad, cz), new Vector3(1.0f, 0.25f, 4.2f));
                 for (int j = -1; j <= 1; j += 2) { b.S.Box(M("#e8e6e0"), new Vector3(i * 2.2f, 1.0f - ad, cz + j * 1.1f), new Vector3(0.7f, 1.6f, 0.5f)); b.S.Box(M("#2a2a2a"), new Vector3(i * 2.2f, 1.3f - ad, cz + j * 1.1f - 0.26f), new Vector3(0.4f, 0.3f, 0.02f)); }
             }
+            b.post.Add(go =>
+            {
+                for (int i = -1; i <= 1; i += 2)
+                    for (int j = -1; j <= 1; j += 2)
+                    {
+                        var g = new GameObject("GasPump");
+                        g.transform.position = go.transform.TransformPoint(new Vector3(i * 2.2f, 0.4f - ad, cz + j * 1.1f));
+                        g.transform.SetParent(go.transform.parent, true);
+                        g.AddComponent<GasPump>().left = (float)(b.R.NextDouble() < 0.3 ? 0 : 20 + b.R.NextDouble() * 120);
+                    }
+            });
             b.S.Box(M("#3a3c3e"), new Vector3(6.2f, 3.5f - ad, -15.6f), new Vector3(0.3f, 7f, 0.3f));
             b.Sign("GAS", new Vector3(6.2f, 7.2f - ad, -15.75f), 0, 0.2f, new Color(1f, 0.95f, 0.85f), M("#b03a2e"), 2.6f, 1.6f);
             b.Sign(b.Pick("BAYSIDE FUEL", "PACIFIC GAS", "FORT ORD FUEL"), new Vector3(0, 3.1f, z0 - 0.1f), 0, 0.09f, new Color(0.95f, 0.95f, 0.95f), null, 0, 0);
@@ -824,16 +848,17 @@ namespace MDW
         public List<Vector3> spawns = new List<Vector3>();
         public bool[] used;
         public bool Built { get { return interior != null; } }
-        MB inner; List<CSpec> conts; List<KSpec> stations;
+        MB inner; List<CSpec> conts; List<KSpec> stations; List<BB.FModel> models;
         GameObject interior; MeshRenderer ir; float t;
+        readonly List<Renderer> furn = new List<Renderer>();
 
         void OnEnable() { All.Add(this); }
         void OnDisable() { All.Remove(this); }
 
         public void Init(BB b, string type)
         {
-            this.type = type; inner = b.I; conts = b.C; stations = b.K;
-            radius = Mathf.Sqrt(b.W * b.W + b.D * b.D) / 2;
+            this.type = type; inner = b.I; conts = b.C; stations = b.K; models = b.Models;
+            radius = Mathf.Sqrt(b.W * b.W + b.D * b.D) / 2 * BB.HS;
             foreach (var s in b.Spawns) spawns.Add(transform.TransformPoint(s));
             used = new bool[spawns.Count];
             t = Random.value;
@@ -848,7 +873,11 @@ namespace MDW
             if (p == null) return;
             float d = (p.Pos - transform.position).magnitude - radius;
             if (interior == null) { if (d < 60) BuildInterior(); }
-            else if (ir != null) ir.enabled = d < 120;
+            else if (ir != null)
+            {
+                bool on = d < 120;
+                if (ir.enabled != on) { ir.enabled = on; foreach (var r in furn) if (r != null) r.enabled = on; }
+            }
         }
 
         /// <summary>Guaranteed starter loot in the first chest/crate (or first container) of this building.</summary>
@@ -868,6 +897,14 @@ namespace MDW
             ir = interior.GetComponent<MeshRenderer>();
             var mf = interior.GetComponent<MeshFilter>();
             if (mf.sharedMesh.vertexCount > 0) interior.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+            if (models != null)
+                foreach (var fm in models)
+                {
+                    var f = BB.Fp(fm.k);
+                    var fg = AssetLib.PlaceFurniture(fm.k, interior.transform, fm.p, fm.rot, f, new Vector3(1 / BB.HS, 1 / BB.VS, 1 / BB.HS));
+                    if (fg != null) furn.AddRange(fg.GetComponentsInChildren<Renderer>());
+                }
+            models = null;
             foreach (var c in conts)
             {
                 var g = new GameObject("Storage_" + c.kind);
@@ -881,6 +918,7 @@ namespace MDW
                 var g = new GameObject("Station_" + k.kind);
                 g.transform.SetParent(transform, false);
                 g.transform.localPosition = k.pos;
+                if (k.kind == "bed") { var bd = g.AddComponent<Bed>(); bd.radius = 1.4f; continue; }
                 if (k.kind == "sink") { var w = g.AddComponent<WaterTap>(); w.kind = "sink"; w.left = Random.Range(0, 5); w.radius = 1.1f; }
                 else { var s = g.AddComponent<CookStation>(); s.kind = k.kind; s.radius = 1.1f; }
             }

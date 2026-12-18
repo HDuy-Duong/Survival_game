@@ -229,8 +229,9 @@ namespace MDW
 
     public class Zombie : MonoBehaviour, IDamageable
     {
-        CharacterController cc; Rig rig;
+        CharacterController cc; Body rig;
         public float hp, maxHp, walk, run, dmg, headArmor;
+        public int outfitType; float atkAnim, knockLen = 1;
         public ZState state = ZState.Idle;
         public bool runner, indoor;
         public Zombie leader; public Vector3 hordeOffset; public bool InHorde { get { return leader != null || isLeader; } }
@@ -258,12 +259,12 @@ namespace MDW
             bool doctor = zone == "hospital" && Random.value < 0.6f;
             bool brute = r < 0.07f;
             z.runner = !brute && r < (night ? 0.3f : 0.12f);
-            Color skin = Color.Lerp(N.Hex("#8c9a7e"), N.Hex("#a29a86"), Random.value);
-            Color shirt = soldier ? N.Hex("#4b5240") : doctor ? N.Hex("#d8dde0") : Shirts[Random.Range(0, Shirts.Length)];
-            Color pants = soldier ? N.Hex("#4b5240") : doctor ? N.Hex("#5f8f9a") : Pants[Random.Range(0, Pants.Length)];
-            Color? hat = soldier ? N.Hex("#3d4234") : (Random.value < 0.15f ? (Color?)N.Hex("#5a2b25") : null);
-            float sc = brute ? 1.2f : Random.Range(0.92f, 1.05f);
-            z.rig = Rig.Humanoid(go.transform, skin, shirt, pants, N.Hex("#2a2622"), hat, true, sc);
+            // the five looks from the Zomboid sheets (office worker, construction worker, hoodie teen, nurse, old man) + soldiers at Fort Ord
+            int type = soldier ? 5 : doctor ? 3 : zone == "industrial" && Random.value < 0.5f ? 1 : Random.Range(0, 5);
+            if (brute && !soldier) type = 1;
+            z.outfitType = type;
+            float sc = brute ? 1.15f : Random.Range(0.94f, 1.04f);
+            z.rig = Body.Create(go.transform, Outfit.Zombie(type), sc);
             z.maxHp = brute ? 170 : z.runner ? 45 : 70;
             if (soldier) z.maxHp += 20;
             z.hp = z.maxHp;
@@ -276,7 +277,7 @@ namespace MDW
             z.cc.height = 1.5f; z.cc.radius = 0.3f; z.cc.center = new Vector3(0, 0.78f, 0); z.cc.stepOffset = 0.42f; z.cc.slopeLimit = 55;
             var hgo = new GameObject("Head");
             hgo.transform.SetParent(go.transform, false);
-            hgo.transform.localPosition = new Vector3(0, 1.72f * sc, 0.08f);
+            hgo.transform.localPosition = new Vector3(0, 1.64f * sc, 0.2f * sc);
             var shc = hgo.AddComponent<SphereCollider>(); shc.radius = 0.24f; shc.isTrigger = true;
             hgo.AddComponent<Hitbox>().head = true;
             // Random Item: some zombies carry something, visible in hand, dropped in the corpse
@@ -288,7 +289,7 @@ namespace MDW
                     z.carry.AddRange(it);
                     var d = it[0].Def;
                     Color c = d.cat == Cat.Food ? N.Hex("#b5442e") : d.cat == Cat.Med ? N.Hex("#e8e8e8") : d.IsWeapon ? N.Hex("#555a5e") : N.Hex("#a08a5a");
-                    Rig.Part(z.rig.hand, new Vector3(0, -0.06f, 0.08f), new Vector3(0.1f, 0.14f, 0.2f), c);
+                    Rig.Part(z.rig.hand, new Vector3(0, -0.02f, 0.06f), new Vector3(0.1f, 0.14f, 0.18f), c);
                 }
             }
             z.state = Random.value < 0.5f ? ZState.Idle : ZState.Wander;
@@ -349,6 +350,7 @@ namespace MDW
             {
                 deadT += dt;
                 if (burnT > 0) { burnT -= dt; if (burnT <= 0 && flames != null) Destroy(flames); }
+                if (deadT < 2.5f) rig.Animate(Act.Dead, 0, 0, 1, 0, dt);
                 if (deadT > 110) transform.position += Vector3.down * dt * 0.3f;
                 if (deadT > 120) Destroy(gameObject);
                 return;
@@ -424,7 +426,7 @@ namespace MDW
                         if (p.InCar) spd = Mathf.Max(spd, walk * 1.5f);
                         move = Steer(pos, tgt, spd);
                         face = tgt - pos;
-                        if (!p.InCar && !p.dead && d < 1.5f && dy < 1.4f && atkCd <= 0) { state = ZState.Attack; windup = 0.45f; rig.swing = 1f; move = Vector3.zero; }
+                        if (!p.InCar && !p.dead && d < 1.5f && dy < 1.4f && atkCd <= 0) { state = ZState.Attack; windup = 0.45f; rig.swing = 1f; atkAnim = 0.75f; move = Vector3.zero; }
                         else if (d < 1.15f) move = Vector3.zero;
                         // lost the player: go to last known position, then give up
                         if (lastSeenT > 6f || d > 60) { state = ZState.Alerted; target = tgt; stateT = 8f; }
@@ -443,10 +445,7 @@ namespace MDW
                     break;
                 case ZState.Knocked:
                     {
-                        float k = Mathf.Clamp01(stateT / 0.4f);
-                        rig.transform.localRotation = Quaternion.Euler(-85 * Mathf.Min(1, k * 3), 0, 0);
-                        rig.transform.localPosition = new Vector3(0, 0.15f * k, 0);
-                        if (stateT <= 0) { rig.transform.localRotation = Quaternion.identity; rig.transform.localPosition = Vector3.zero; state = ZState.Chase; lastSeenT = 1; target = pp; }
+                        if (stateT <= 0) { state = ZState.Chase; lastSeenT = 1; target = pp; }
                     }
                     break;
             }
@@ -459,11 +458,20 @@ namespace MDW
             else if (move.sqrMagnitude > 0.01f) face = move;
             face.y = 0;
             if (state != ZState.Knocked && face.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(face), dt * 6f);
-            if (state != ZState.Knocked)
             {
+                // Zomboid animation states: idle, walk, run, chasing, attack, take damage, knocked back, burning
+                float mv = move.magnitude;
                 animT += dt * (spd * 2.2f + 1f);
-                rig.Animate(move.magnitude > 0.1f ? Mathf.Clamp01(move.magnitude / 3f) : 0.1f, animT, dt);
-                if (Burning) rig.armL.localRotation = Quaternion.Euler(-120 + Mathf.Sin(Time.time * 20) * 30, 0, 20);
+                atkAnim -= dt;
+                Act a; float k = 0;
+                if (state == ZState.Knocked) { a = Act.ZKnock; k = 1 - Mathf.Clamp01(stateT / knockLen); if (stateT < 0.45f) a = Act.ZIdle; }
+                else if (atkAnim > 0) { a = Act.ZAttack; k = 1 - atkAnim / 0.75f; }
+                else if (flinchT > 0) a = Act.ZHit;
+                else if (Burning) a = Act.ZBurn;
+                else if (mv < 0.15f) a = Act.ZIdle;
+                else if (state == ZState.Chase) a = spd > 3.5f ? Act.ZRun : Act.ZChase;
+                else a = spd > 3.5f ? Act.ZRun : Act.ZWalk;
+                rig.Animate(a, Mathf.Clamp01(mv / 3f), animT, k, 0, dt);
             }
 
             // stuck detection -> pick another way round
@@ -528,7 +536,7 @@ namespace MDW
         public void Knock(float seconds)
         {
             if (dead) return;
-            state = ZState.Knocked; stateT = seconds;
+            state = ZState.Knocked; stateT = seconds; knockLen = seconds;
         }
 
         public void Shove(Vector3 from, float power)
@@ -582,8 +590,6 @@ namespace MDW
             dead = true;
             cc.enabled = false;
             foreach (var c in GetComponentsInChildren<Collider>()) c.enabled = false;
-            rig.transform.localRotation = Quaternion.Euler(-88, 0, 0);
-            rig.transform.localPosition = new Vector3(0, 0.15f, 0);
             Spawner.Z.Remove(this);
             if (isLeader) foreach (var o in Spawner.Z) if (o != null && o.leader == this) { o.leader = null; o.isLeader = false; }
             if (Game.I != null) Game.I.kills++;
@@ -1084,7 +1090,7 @@ namespace MDW
                 var d = col.GetComponent<IDamageable>();
                 if (d != null) d.Damage(dps * Time.deltaTime, transform.position, false);
             }
-            if (Player.I != null && (Player.I.Pos - transform.position).magnitude < radius * 0.7f) Player.I.Hurt(8 * Time.deltaTime, null);
+            if (Player.I != null && !Player.I.InCar && (Player.I.Pos - transform.position).magnitude < radius * 0.7f) { Player.I.Hurt(8 * Time.deltaTime, null); Player.I.SetOnFire(3); }
             if (life <= 0) Destroy(gameObject);
         }
     }

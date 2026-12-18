@@ -13,18 +13,24 @@ namespace MDW
     /// </summary>
     public static class World
     {
-        public const float Half = 750f;
+        /// <summary>Small 300 x 300 m test map (menu "Monterey > Play Test Map" or the start screen) instead of the 1.5 km bay.</summary>
+        public static bool TestMap;
+        public static float Half { get { return TestMap ? 150f : 750f; } }
         public static System.Random R;
 
         public struct Circ { public float x, z, r; public Circ(float x, float z, float r) { this.x = x; this.z = z; this.r = r; } }
         public class Lake { public float x, z, r, level; public string name; public bool gators; }
-        public class Road { public List<Vector2> pts; public float w; }
+        public class Road { public List<Vector2> pts; public float w; public string kind; }
+        /// <summary>Zebra crossings at town intersections: position + direction of the road arm.</summary>
+        public static List<Vector4> Crossings = new List<Vector4>();
 
         // ---- real-world-like places (x East, z North)
         public static readonly Vector2 Monterey = new Vector2(-300, -375), PacificGrove = new Vector2(-555, -470), Carmel = new Vector2(-470, -700),
             Seaside = new Vector2(-125, -160), SandCity = new Vector2(-175, -15), Marina = new Vector2(-105, 565), FortOrd = new Vector2(45, 230),
             Farm = new Vector2(480, 230), Farm2 = new Vector2(520, -130), LighthousePos = new Vector2(-668, -438), Port = new Vector2(-420, -310),
-            HospitalPos = new Vector2(-430, -455), DelMonte = new Vector2(-575, -610), Start = new Vector2(-100, -545);
+            HospitalPos = new Vector2(-430, -455), DelMonte = new Vector2(-575, -610), StartMain = new Vector2(-100, -545), StartTest = new Vector2(-12, -95);
+        public static Vector2 Start = StartMain;
+        public static readonly Vector2 TestTown = new Vector2(10, 10);
         public static readonly Rect FortRect = new Rect(-140, 90, 370, 290);
 
         static readonly Circ[] Flats =
@@ -45,6 +51,7 @@ namespace MDW
         /// <summary>X of the shoreline at latitude z (sea is to the west of it).</summary>
         public static float CoastX(float z)
         {
+            if (TestMap) return -125f + 4f * Mathf.Sin(z * 0.05f);
             float x = -250f + 14f * Mathf.Sin(z * 0.011f) - 25f * N.SStep(300, 700, z);
             x -= 440f * N.SStep(-230, -420, z);          // Monterey peninsula (north shore: Monterey, Cannery Row, Pacific Grove)
             x += 115f * N.SStep(-590, -720, z);          // Carmel bay
@@ -57,6 +64,13 @@ namespace MDW
         static float HBase(float x, float z)
         {
             float d = x - CoastX(z);
+            if (TestMap)
+            {
+                float hl = N.Fbm(x * 0.012f + 5f, z * 0.012f) * 7f;
+                hl *= 0.08f + 0.92f * N.SStep(70, 125, (new Vector2(x, z) - TestTown).magnitude) * N.SStep(14, 40, (new Vector2(x, z) - StartTest).magnitude);
+                if (d < 0) return Mathf.Max(-6f, d * 0.25f);
+                return Mathf.Lerp(0.4f + d * 0.02f, 1.2f + hl, N.SStep(0, 30, d));
+            }
             float hills = N.Fbm(x * 0.0045f + 5f, z * 0.0045f) * 18f;
             hills += Mathf.Max(0, -(z + 300f)) * 0.03f * N.SStep(-420, -200, x);   // Jacks Peak / Monterey hills (south-east)
             hills += Mathf.Max(0, x + 150) * 0.012f;
@@ -107,6 +121,14 @@ namespace MDW
         {
             if (IsSea(x, z)) return "sea";
             var p = new Vector2(x, z);
+            if (TestMap)
+            {
+                if (x - CoastX(z) < 25) return "beach";
+                if (x > -88 && x < 108 && z > -58 && z < 78) return "town";
+                if (z > 92 || (x < -60 && z > 40)) return "forest";
+                if (x > 108 && z < -30) return "farm";
+                return "grass";
+            }
             if (FortRect.Contains(p)) return "mil";
             if ((p - Monterey).magnitude < 125 || (p - Seaside).magnitude < 125 || (p - SandCity).magnitude < 65) return "city";
             if ((p - PacificGrove).magnitude < 115 || (p - Carmel).magnitude < 80 || (p - Marina).magnitude < 110 || (p - HospitalPos).magnitude < 40 || (p - Port).magnitude < 45) return "town";
@@ -120,7 +142,20 @@ namespace MDW
         public static string AreaName(float x, float z)
         {
             var p = new Vector2(x, z);
-            if (IsSea(x, z)) return "Vịnh Monterey";
+            if (IsSea(x, z)) return TestMap ? "Biển (map thử nghiệm)" : "Vịnh Monterey";
+            if (TestMap)
+            {
+                if ((p - StartTest).magnitude < 30) return "Map thử nghiệm · Điểm xuất phát & sân trưng bày nhân vật";
+                foreach (var l in Lakes) if ((p - new Vector2(l.x, l.z)).magnitude < l.r + 15) return "Map thử nghiệm · " + l.name;
+                switch (Zone(x, z))
+                {
+                    case "town": return "Map thử nghiệm · Thị trấn nhỏ";
+                    case "beach": return "Map thử nghiệm · Bãi biển";
+                    case "forest": return "Map thử nghiệm · Rừng thông";
+                    case "farm": return "Map thử nghiệm · Trang trại";
+                    default: return "Map thử nghiệm · Đồng cỏ";
+                }
+            }
             if ((p - LighthousePos).magnitude < 60) return "Pacific Grove - Hải đăng Point Pinos";
             if ((p - Port).magnitude < 50) return "Cannery Row - Cảng cá";
             if ((p - HospitalPos).magnitude < 45) return "Bệnh viện Cộng đồng Monterey";
@@ -145,7 +180,14 @@ namespace MDW
         }
 
         /// <summary>Map labels (position, text).</summary>
-        public static readonly KeyValuePair<Vector2, string>[] Labels =
+        static readonly KeyValuePair<Vector2, string>[] TestLabels =
+        {
+            new KeyValuePair<Vector2, string>(new Vector2(10, 10), "THỊ TRẤN"), new KeyValuePair<Vector2, string>(new Vector2(-12, -108), "Xuất phát"),
+            new KeyValuePair<Vector2, string>(new Vector2(-30, 118), "Rừng thông"), new KeyValuePair<Vector2, string>(new Vector2(-134, 0), "Biển"),
+            new KeyValuePair<Vector2, string>(new Vector2(125, 60), "Ao"), new KeyValuePair<Vector2, string>(new Vector2(75, -100), "Bãi xe"),
+        };
+        public static KeyValuePair<Vector2, string>[] Labels { get { return TestMap ? TestLabels : MainLabels; } }
+        static readonly KeyValuePair<Vector2, string>[] MainLabels =
         {
             new KeyValuePair<Vector2, string>(new Vector2(-300, -390), "MONTEREY"),
             new KeyValuePair<Vector2, string>(new Vector2(-555, -500), "PACIFIC GROVE"),
@@ -168,7 +210,23 @@ namespace MDW
         {
             Root = root;
             R = new System.Random(20261218);
-            Lakes.Clear(); Roads.Clear(); roadIndex = null;
+            Lakes.Clear(); Roads.Clear(); Crossings.Clear(); roadIndex = null;
+            Start = TestMap ? StartTest : StartMain;
+            if (TestMap)
+            {
+                Lakes.Add(new Lake { x = 125, z = 60, r = 10, name = "Ao nhỏ" });
+                foreach (var l in Lakes) l.level = HBase(l.x, l.z);
+                // dirt road from the start to the town, gravel east, forest track north, cobbled lane to the beach
+                AddRoad(6, new Vector2(-12, -140), new Vector2(-14, -80), new Vector2(-20, -50));
+                AddRoad(6, new Vector2(100, 10), new Vector2(145, 18));
+                AddRoad(6, new Vector2(-20, 70), new Vector2(-40, 110), new Vector2(-25, 145));
+                Roads.Add(new Road { pts = new List<Vector2> { new Vector2(-80, 10), new Vector2(-118, 12) }, w = 6, kind = "cobble" });
+                BuildColorTexture(); BuildTerrain(); BuildWater();
+                Props.BuildTest(root);
+                ClassifyRoads(); BuildRoadMesh(); BuildCrosswalks(); BuildMapTexture(); BuildBounds();
+                Props.BatchStatics(root);
+                return;
+            }
             Lakes.Add(new Lake { x = -232, z = -332, r = 13, name = "Hồ El Estero" });
             Lakes.Add(new Lake { x = -178, z = -228, r = 14, name = "Hồ Laguna Grande" });
             Lakes.Add(new Lake { x = -520, z = -585, r = 17, name = "Hồ trong rừng Del Monte" });
@@ -181,7 +239,9 @@ namespace MDW
             BuildTerrain();
             BuildWater();
             Props.Build(root);
+            ClassifyRoads();
             BuildRoadMesh();
+            BuildCrosswalks();
             BuildMapTexture();
             BuildBounds();
             Props.BatchStatics(root);
@@ -218,11 +278,11 @@ namespace MDW
         }
 
         // spatial index for road segments (cell 40 m)
-        static Dictionary<Vector2Int, List<Vector4>> roadIndex; static Dictionary<Vector2Int, List<float>> roadIndexW; static int indexedCount;
+        static Dictionary<Vector2Int, List<Vector4>> roadIndex; static Dictionary<Vector2Int, List<float>> roadIndexW; static Dictionary<Vector2Int, List<Road>> roadIndexR; static int indexedCount;
         const float RC = 40f;
         static void BuildIndex()
         {
-            roadIndex = new Dictionary<Vector2Int, List<Vector4>>(); roadIndexW = new Dictionary<Vector2Int, List<float>>();
+            roadIndex = new Dictionary<Vector2Int, List<Vector4>>(); roadIndexW = new Dictionary<Vector2Int, List<float>>(); roadIndexR = new Dictionary<Vector2Int, List<Road>>();
             foreach (var r in Roads)
                 for (int i = 0; i < r.pts.Count - 1; i++)
                 {
@@ -232,8 +292,8 @@ namespace MDW
                     for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++)
                         {
                             var k = new Vector2Int(x, z);
-                            List<Vector4> l; if (!roadIndex.TryGetValue(k, out l)) { l = new List<Vector4>(); roadIndex[k] = l; roadIndexW[k] = new List<float>(); }
-                            l.Add(new Vector4(a.x, a.y, b.x, b.y)); roadIndexW[k].Add(r.w);
+                            List<Vector4> l; if (!roadIndex.TryGetValue(k, out l)) { l = new List<Vector4>(); roadIndex[k] = l; roadIndexW[k] = new List<float>(); roadIndexR[k] = new List<Road>(); }
+                            l.Add(new Vector4(a.x, a.y, b.x, b.y)); roadIndexW[k].Add(r.w); roadIndexR[k].Add(r);
                         }
                 }
             indexedCount = Roads.Count;
@@ -273,14 +333,126 @@ namespace MDW
             return best;
         }
 
+        static Road NearestRoad(float x, float z, out float dist)
+        {
+            dist = 1e9f; Road best = null;
+            if (roadIndex == null || indexedCount != Roads.Count) BuildIndex();
+            List<Vector4> l;
+            var k = new Vector2Int(Mathf.FloorToInt(x / RC), Mathf.FloorToInt(z / RC));
+            if (!roadIndex.TryGetValue(k, out l)) return null;
+            var rl = roadIndexR[k]; var p = new Vector2(x, z);
+            for (int i = 0; i < l.Count; i++)
+            {
+                float d = SegDist(p, new Vector2(l[i].x, l[i].y), new Vector2(l[i].z, l[i].w));
+                if (d < dist) { dist = d; best = rl[i]; }
+            }
+            return best;
+        }
+
+        static string KindVN(string k)
+        {
+            switch (k) { case "dirt": return "Đường đất"; case "gravel": return "Đường sỏi"; case "cobble": return "Đường lát đá"; default: return "Đường nhựa"; }
+        }
+
+        /// <summary>Surface name when standing on the road mesh: road kind, sidewalk or zebra crossing.</summary>
+        public static string RoadSurface(float x, float z)
+        {
+            float d; var r = NearestRoad(x, z, out d);
+            if (r == null) return GroundSurface(x, z);
+            foreach (var c in Crossings) { var q = new Vector2(x - c.x, z - c.y); if (Mathf.Abs(Vector2.Dot(q, new Vector2(c.z, c.w))) < 1.4f && q.magnitude < 3.6f) return "Vạch qua đường"; }
+            bool walk = r.kind == "asphalt" || r.kind == "cobble";
+            if (walk && d > r.w * 0.5f * 0.86f) return "Vỉa hè";
+            return KindVN(r.kind);
+        }
+
+        /// <summary>Natural ground: sand, meadow, brush...</summary>
+        public static string GroundSurface(float x, float z)
+        {
+            string zn = Zone(x, z);
+            if (zn == "beach" || x - CoastX(z) < 30) return "Cát";
+            if (zn == "forest") return "Bụi rậm (Brush)";
+            if (zn == "farm" && N.Value(x * 0.05f, z * 0.05f) > 0.6f) return "Đường đất";
+            return "Bãi cỏ (Meadow)";
+        }
+
+        static void ClassifyRoads()
+        {
+            foreach (var r in Roads)
+            {
+                if (r.kind != null) continue;
+                var m = r.pts[r.pts.Count / 2]; if (r.pts.Count == 2) m = (r.pts[0] + r.pts[1]) / 2;
+                string zn = Zone(m.x, m.y);
+                if (r.w <= 7 && (m - Carmel).magnitude < 100) r.kind = "cobble";
+                else if (r.w <= 6 && zn == "forest") r.kind = "dirt";
+                else if (r.w <= 6 && (zn == "farm" || zn == "grass")) r.kind = "gravel";
+                else r.kind = "asphalt";
+            }
+            roadIndex = null;
+        }
+
+        static void BuildCrosswalks()
+        {
+            if (Crossings.Count == 0) return;
+            var mb = new MB(); var white = Mat.Get(N.Hex("#e4e2da"), 0.2f);
+            foreach (var c in Crossings)
+            {
+                Vector2 d = new Vector2(c.z, c.w), n = new Vector2(-d.y, d.x);
+                float y = H(c.x, c.y);
+                for (int i = -3; i <= 3; i++)
+                {
+                    var q = new Vector2(c.x, c.y) + n * (i * 0.85f);
+                    float hy = Mathf.Max(H(q.x, q.y), y - 0.3f) + 0.19f;
+                    mb.Box(white, Matrix4x4.TRS(new Vector3(q.x, hy, q.y), Quaternion.LookRotation(new Vector3(d.x, 0, d.y)), new Vector3(0.45f, 0.02f, 2.4f)));
+                }
+            }
+            var go = mb.Make("Crosswalks", Root, false);
+        }
+
         public static bool NearRoad(float x, float z, float pad)
         {
             float w; float d = DistToRoad(x, z, out w);
             return d < w * 0.5f + pad;
         }
 
-        static Texture2D RoadTex()
+        static Texture2D RoadTex(string kind)
         {
+            if (kind == "dirt" || kind == "gravel")
+            {
+                var g = new Texture2D(64, 32, TextureFormat.RGBA32, true);
+                g.wrapMode = TextureWrapMode.Repeat;
+                for (int x = 0; x < 64; x++)
+                    for (int y = 0; y < 32; y++)
+                    {
+                        float u = x / 63f, e = Mathf.Min(u, 1 - u);
+                        float nz = N.Value(x * 0.9f, y * 1.1f);
+                        Color col = kind == "dirt" ? Color.Lerp(N.Hex("#7a6248"), N.Hex("#8f7556"), nz) : Color.Lerp(N.Hex("#8d877b"), N.Hex("#a9a294"), nz);
+                        if (kind == "gravel" && ((x * 7 + y * 13) % 11 == 0)) col *= 0.75f;
+                        if (kind == "dirt" && Mathf.Abs(u - 0.3f) < 0.05f || kind == "dirt" && Mathf.Abs(u - 0.7f) < 0.05f) col *= 0.88f; // wheel ruts
+                        if (e < 0.13f) col = Color.Lerp(col, N.Hex("#6f7a4a"), 0.55f); // grassy verge
+                        col.a = 1; g.SetPixel(x, y, col);
+                    }
+                g.Apply();
+                return g;
+            }
+            if (kind == "cobble")
+            {
+                var c = new Texture2D(64, 32, TextureFormat.RGBA32, true);
+                c.wrapMode = TextureWrapMode.Repeat;
+                for (int x = 0; x < 64; x++)
+                    for (int y = 0; y < 32; y++)
+                    {
+                        float u = x / 63f, e = Mathf.Min(u, 1 - u);
+                        int row = y / 4; int off = row % 2 == 0 ? 0 : 3;
+                        bool joint = y % 4 == 0 || (x + off) % 6 == 0;
+                        float nz = N.Value((x + off) / 6 * 3.1f, row * 2.3f);
+                        Color col = joint ? N.Hex("#5a554d") : Color.Lerp(N.Hex("#8a8173"), N.Hex("#a39a8a"), nz);
+                        if (e < 0.13f) col = new Color(0.66f, 0.65f, 0.62f, 1);
+                        else if (e < 0.15f) col = new Color(0.5f, 0.48f, 0.45f, 1);
+                        col.a = 1; c.SetPixel(x, y, col);
+                    }
+                c.Apply();
+                return c;
+            }
             var t = new Texture2D(64, 32, TextureFormat.RGBA32, true);
             t.wrapMode = TextureWrapMode.Repeat;
             for (int x = 0; x < 64; x++)
@@ -304,9 +476,14 @@ namespace MDW
             var verts = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
             float[] across = { -1.25f, -1.05f, -0.86f, 0.86f, 1.05f, 1.25f };
             float[] us = { 0f, 0.07f, 0.13f, 0.87f, 0.93f, 1f };
-            float[] lift = { 0.05f, 0.3f, 0.17f, 0.17f, 0.3f, 0.05f };
+            float[] liftCity = { 0.05f, 0.3f, 0.17f, 0.17f, 0.3f, 0.05f }, liftRural = { 0.03f, 0.12f, 0.12f, 0.12f, 0.12f, 0.03f };
+            foreach (var kind in new[] { "asphalt", "cobble", "dirt", "gravel" })
+            {
+            verts.Clear(); uvs.Clear(); tris.Clear();
+            float[] lift = kind == "dirt" || kind == "gravel" ? liftRural : liftCity;
             foreach (var r in Roads)
             {
+                if (r.kind != kind) continue;
                 var P = new List<Vector2>();
                 for (int i = 0; i < r.pts.Count - 1; i++)
                 {
@@ -341,6 +518,7 @@ namespace MDW
                     }
                 }
             }
+            if (verts.Count == 0) continue;
             var mesh = new Mesh();
             mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
@@ -352,9 +530,10 @@ namespace MDW
             go.transform.SetParent(Root, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = Mat.Get(Color.white, 0.12f, RoadTex());
+            mr.sharedMaterial = Mat.Get(Color.white, 0.12f, RoadTex(kind));
             mr.shadowCastingMode = ShadowCastingMode.Off;
             go.AddComponent<MeshCollider>().sharedMesh = mesh;
+            }
         }
 
         // ---------------- Terrain (normal climate colours) ----------------
@@ -418,7 +597,8 @@ namespace MDW
 
         static void BuildTerrain()
         {
-            const int chunks = 10, cells = 30; const float cs = 5f;
+            const int cells = 30; const float cs = 5f;
+            int chunks = Mathf.CeilToInt(Half * 2 / (cells * cs));
             var mat = Mat.Get(Color.white, 0.08f, ColorTex);
             for (int cx = 0; cx < chunks; cx++)
                 for (int cz = 0; cz < chunks; cz++)
